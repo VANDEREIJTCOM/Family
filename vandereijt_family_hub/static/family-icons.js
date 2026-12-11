@@ -92,6 +92,8 @@ const FamilyHubIcons=(()=>{
   {id:'mdi:map',label:'Topo oefenen',path:'M9 3L15 5L21 3V21L15 23L9 21L3 23V5Z'});
  drawings['mdi:glasses']='<path d="M8 30 12 15q1-4 6-4m38 19-4-15q-1-4-6-4" fill="none" stroke="#6686ae" stroke-width="5"/><rect x="5" y="27" width="23" height="22" rx="8" fill="@blue"/><rect x="36" y="27" width="23" height="22" rx="8" fill="@blue"/><rect x="10" y="32" width="13" height="12" rx="4" fill="#d8f0ff"/><rect x="41" y="32" width="13" height="12" rx="4" fill="#d8f0ff"/><path d="M28 33q4-4 8 0M12 35l4-1m27 1 4-1" fill="none" stroke="#fff" stroke-width="3"/>';
  drawings['mdi:map']='<path d="m5 15 17-6 20 7 17-6v39l-17 6-20-7-17 6Z" fill="@cream"/><path d="m5 15 17-6v39L5 54Z" fill="@green"/><path d="m42 16 17-6v39l-17 6Z" fill="@blue"/><path d="m8 34 12-6 12 10 15-7 8 4" fill="none" stroke="#fff" stroke-width="5"/><path d="M45 19c0 8-12 17-12 17S21 27 21 19a12 12 0 1 1 24 0" fill="@red"/><circle cx="33" cy="19" r="4" fill="#fff"/>';
+ items.push({id:'mdi:hand-back-right',label:'Hand · oefening',path:'M8 11V5a1 1 0 0 1 2 0v5h1V3a1 1 0 0 1 2 0v7h1V4a1 1 0 0 1 2 0v6h1V6a1 1 0 0 1 2 0v9a7 7 0 0 1-7 7h-1c-2 0-4-1-5-3l-3-5a1.5 1.5 0 0 1 2.5-1.6L8 16Z'});
+ drawings['mdi:hand-back-right']='<path d="M22 30V13a3 3 0 0 1 6 0v13h2V8a3 3 0 0 1 6 0v18h2V10a3 3 0 0 1 6 0v17h2V16a3 3 0 0 1 6 0v20c0 11-7 20-18 20h-2c-7 0-13-4-16-10L9 35a4 4 0 0 1 7-4l6 8Z" fill="@orange" stroke="#996748"/><path d="M24 40q8-7 16-2m-11 7q4-3 9-2" fill="none" stroke="#b37c55" stroke-width="2"/><path d="M8 19q2-6 7-9m40 15 5-4m-5 11 5-1" fill="none" stroke="#458ed2" stroke-width="2.5"/>';
  const byId=new Map(items.map(item=>[item.id,item]));
  function svg(value,className=''){
   const item=byId.get(value)||byId.get('mdi:check-circle-outline');

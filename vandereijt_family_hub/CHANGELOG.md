@@ -1,3 +1,7 @@
+## 0.18.9
+
+- Voeg een open hand als pictogram voor bewegingsoefeningen toe.
+
 ## 0.18.8
 
 - Sterrenpakkers kunnen opnieuw worden gekozen zodra alle deelnemers van de vorige ronde zijn goedgekeurd.
