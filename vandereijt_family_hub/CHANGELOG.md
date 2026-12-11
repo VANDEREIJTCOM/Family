@@ -1,3 +1,8 @@
+## 0.18.7
+
+- Voeg gezinsbeloningen veilig via een eenmalige installatie-instelling toe, inclusief geüploade afbeelding.
+- Werk een bestaand Sterrenpakkers-klusje bij zonder taakidentiteit, claims of goedkeuringshistorie te vervangen.
+
 ## 0.18.6
 
 - Ook muis-, touchpad- en als wielbeweging doorgegeven aanraakinvoer worden niet meer teruggeduwd door de extra scrollgrens. Bestaande scrollposities worden bij verversen alleen hersteld als zij werkelijk zijn veranderd; browserankering is uitgeschakeld op hetzelfde scrollvlak.

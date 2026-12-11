@@ -255,7 +255,7 @@ def normalize_settings(data):
     try:content=json.loads(setup.get('content_setup') or '{}')
     except (TypeError,ValueError):content={}
     content_applied=list(src.get('content_setups_applied') or [])
-    for section in ('lists','shared_calendars'):
+    for section in ('lists','shared_calendars','rewards'):
         rows=list(src.get(section) or [])
         for row in content.get(section,[]) if isinstance(content,dict) and isinstance(content.get(section),list) else []:
             if not isinstance(row,dict) or not row.get('id'):continue
@@ -284,6 +284,18 @@ def normalize_settings(data):
             allowed={'title','kind','text','question','answer','label','icon','image','image_crop'}
             row['countdown']={**row['countdown'],'days':[{**d,**{k:v for k,v in days.get(d.get('date'),{}).items() if k in allowed}} for d in row['countdown'].get('days',[])]}
         rows[index]=row;src={**src,'lists':rows};content_applied.append(key)
+    # Targeted task edits let a deployment rename or rebalance an existing
+    # chore without changing its identity, claims or approval history.
+    for operation in content.get('smart_task_updates',[]) if isinstance(content,dict) and isinstance(content.get('smart_task_updates'),list) else []:
+        if not isinstance(operation,dict) or not isinstance(operation.get('id'),str):continue
+        key='smart_task_update:'+operation['id']
+        if key in content_applied:continue
+        rows=list(src.get('smart_tasks') or [])
+        index=next((i for i,row in enumerate(rows) if isinstance(row,dict) and row.get('id')==operation.get('task_id')),None)
+        if index is None:continue
+        allowed={'title','points','icon','enabled','participant_count','keep_until_done'}
+        rows[index]={**rows[index],**{k:v for k,v in operation.items() if k in allowed}}
+        src={**src,'smart_tasks':rows};content_applied.append(key)
     src={**src,'content_setups_applied':content_applied}
     try:task_setup=json.loads(setup.get('smart_task_setup') or '[]')
     except (TypeError,ValueError):task_setup=[]

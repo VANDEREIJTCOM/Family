@@ -91,6 +91,17 @@ with patch.object(app,'activity_setup_options',return_value={'calendar_action_se
 assert app.normalize_settings({})['calendar_actions']==[]
 print('CALENDAR_ACTION_SETTINGS_PASSED: opt-in, configured scripts, setup seed, roundtrip, explicit removal and invalid domain')
 
+# Trusted deployment content may add a family reward and update an existing
+# chore without replacing IDs or losing historical claims.
+content={'rewards':[{'id':'cinema','title':'Bioscoop','cost':150,'member_id':'__family__','image_url':image}], 'smart_task_updates':[{'id':'garden-v1','task_id':'leaf','title':'Werken in de tuin','points':3,'icon':'mdi:flower','assignment':'named'}]}
+with patch.object(app,'activity_setup_options',return_value={'content_setup':json.dumps(content)}):
+ seeded=app.normalize_settings({'smart_tasks':[{'id':'leaf','title':'Blad opruimen','assignment':'choice','points':1}]})
+ assert seeded['rewards'][0]['title']=='Bioscoop' and seeded['rewards'][0]['member_id']=='__family__'
+ assert seeded['smart_tasks'][0]['id']=='leaf' and seeded['smart_tasks'][0]['title']=='Werken in de tuin' and seeded['smart_tasks'][0]['points']==3
+ assert seeded['smart_tasks'][0]['assignment']=='choice', 'unapproved task fields must not be changed'
+ assert app.normalize_settings(seeded)==seeded
+print('CONTENT_REWARD_TASK_UPDATE_PASSED: family reward and in-place chore edit are idempotent and preserve identity')
+
 import tempfile
 from maintenance_tasks import MaintenanceTasks
 with tempfile.TemporaryDirectory() as folder:
