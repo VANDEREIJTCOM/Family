@@ -29,6 +29,34 @@ class Obligations(unittest.TestCase):
   p=patch.object(family_progress,'datetime',Clock);p.start();self.addCleanup(p.stop)
  def row(self,mid='a',date='2026-11-07',status='needs_action'):
   row={'uid':mid+date,'status':status,'description':'FH_META:'+json.dumps({'kind':'smart_task','task_id':'glass','member_id':mid,'date':date,'progress_version':1})};self.todos['todo.'+mid].append(row);return row
+ def test_repeat_after_approval_supports_two_rounds_on_the_same_day(self):
+  self.task.update(assignment='choice',participant_count=2,keep_until_done=False,repeat_mode='after_approval')
+  self.bridge.sync()
+  def add_round(team):
+   claim=self.bridge.store.set_claim(self.task,team[0],self.day,member_ids=team)
+   keys=[]
+   for mid in team:
+    row=self.row(mid,date=self.day,status='completed')
+    row['uid']+='-'+claim['round_id']
+    meta=json.loads(row['description'][8:])
+    meta['round_id']=claim['round_id']
+    row['description']='FH_META:'+json.dumps(meta)
+    keys.append('chore:glass:'+mid+':'+self.day+':'+claim['round_id'])
+   self.bridge.sync()
+   return keys
+  first,partner=add_round(['a','b'])
+  self.bridge.resolve({'key':first,'action':'approve'})
+  self.assertEqual(self.bridge.store.snapshot()['claims'][0]['state'],'active')
+  self.bridge.resolve({'key':partner,'action':'approve'})
+  self.assertEqual(self.bridge.store.snapshot()['claims'][0]['state'],'approved')
+  second,=add_round(['a'])
+  self.assertNotEqual(first,second)
+  self.bridge.resolve({'key':first,'action':'approve'})
+  self.assertEqual(self.balance['a'],2)
+  self.bridge.resolve({'key':second,'action':'approve'})
+  self.assertEqual(self.balance,{'a':4,'b':2,'c':0})
+  self.assertEqual(self.bridge.store.snapshot()['family']['balance'],6)
+
  def test_required_chore_survives_off_day_and_approval_closes_existing_duplicates(self):
   original=self.row();self.bridge.sync();self.day='2026-11-09';self.assertEqual(len(self.bridge.collect()[2]),1)
   original['status']='completed';self.bridge.sync();key='chore:glass:a:2026-11-07';self.assertEqual(self.bridge.store.snapshot()['jobs'][key]['state'],'pending');self.assertEqual(self.balance['a'],0)

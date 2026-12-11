@@ -21,7 +21,7 @@ import chore_actions
 import chore_claims
 import film_actions
 import countdowns
-from family_progress import ProgressError, task_members, scheduled_on, chore_period, same_chore_period, chore_closed_through
+from family_progress import ProgressError, task_members, scheduled_on, chore_period, same_chore_period, chore_closed_through, active_repeat_claim, claim_members
 from ha_access import FamilyHubAccess, AccessError
 from reward_images import image_url as reward_image_url, save_image as save_reward_image
 from collections import Counter, defaultdict
@@ -293,7 +293,7 @@ def normalize_settings(data):
         rows=list(src.get('smart_tasks') or [])
         index=next((i for i,row in enumerate(rows) if isinstance(row,dict) and row.get('id')==operation.get('task_id')),None)
         if index is None:continue
-        allowed={'title','points','icon','enabled','participant_count','keep_until_done'}
+        allowed={'title','points','icon','enabled','participant_count','keep_until_done','repeat_mode'}
         rows[index]={**rows[index],**{k:v for k,v in operation.items() if k in allowed}}
         src={**src,'smart_tasks':rows};content_applied.append(key)
     src={**src,'content_setups_applied':content_applied}
@@ -470,7 +470,7 @@ def normalize_settings(data):
             "title": title[:100],
             "member_id": str(task.get("member_id") or "")[:80],
             "assignment": task.get("assignment") if task.get("assignment") in ("all", "choice") else "named",
-            "repeat_mode": task.get("repeat_mode") if task.get("repeat_mode") in ("period","once") else "daily",
+            "repeat_mode": task.get("repeat_mode") if task.get("repeat_mode") in ("period","once") or (task.get("repeat_mode") == "after_approval" and task.get("assignment") == "choice") else "daily",
             "claim_scope": "per_member" if task.get("claim_scope")=="per_member" else "shared",
             "participant_count": _clamp_int(task.get('participant_count',1),1,16,1),
             "keep_until_done": task['keep_until_done'] if type(task.get('keep_until_done')) is bool else task.get('assignment')!='choice',
@@ -486,6 +486,7 @@ def normalize_settings(data):
     out["smart_tasks"] = smart_tasks
     for task in smart_tasks:
         if task['participant_count']>1:task['claim_scope']='shared'
+        if task['repeat_mode']=='after_approval':task['claim_scope']='shared'
         if task['assignment']=='choice':task['keep_until_done']=False
 
     rewards = []
@@ -2103,7 +2104,14 @@ def _sync_generated_content():
     for task in settings.get("smart_tasks", []):
         if not task.get("enabled", True) or not scheduled_on(task, today):
             continue
-        assigned_members=PROGRESS.store.claimed_members(task,today) if task.get("assignment")=="choice" else task_members(task,members)
+        repeat_claim = None
+        if task.get('repeat_mode') == 'after_approval':
+            repeat_claim = active_repeat_claim(task, PROGRESS.store.snapshot()['claims'])
+            assigned_members = claim_members(repeat_claim) if repeat_claim else []
+        else:
+            assigned_members=PROGRESS.store.claimed_members(task,today) if task.get("assignment")=="choice" else task_members(task,members)
+        round_id = repeat_claim.get('round_id') if repeat_claim else None
+        task_date = repeat_claim['date'] if repeat_claim else today
         for assigned_id in assigned_members:
             member = members.get(assigned_id)
             if not member or not member.get("todo"):
@@ -2120,7 +2128,7 @@ def _sync_generated_content():
                     jobs=PROGRESS.store.snapshot()['jobs'];closed=chore_closed_through(task,assigned_id,jobs)
                     unfinished=any((m:=_fh_meta(item)).get('kind')=='smart_task' and m.get('task_id')==task['id'] and m.get('member_id')==assigned_id and closed<str(m.get('date',''))<=today and scheduled_on(task,m['date']) for item in existing)
                     if closed>=today or unfinished:continue
-                if any((meta := _fh_meta(item)).get("kind") == "smart_task" and meta.get("task_id") == task.get("id") and meta.get("member_id") == assigned_id and same_chore_period(task,meta.get('date'),today) for item in existing):
+                if any((meta := _fh_meta(item)).get("kind") == "smart_task" and meta.get("task_id") == task.get("id") and meta.get("member_id") == assigned_id and (meta.get('round_id') == round_id if round_id else not meta.get('round_id') and same_chore_period(task,meta.get('date'),today)) for item in existing):
                     runtime[key] = int(time.time()); changed = True
                     continue
                 meta = {
@@ -2130,13 +2138,14 @@ def _sync_generated_content():
                     "points": 0,
                     "progress_version": 1,
                     "points_entity": member.get("points_entity") or "",
-                    "date": today,
+                    "date": task_date,
+                    **({"round_id": round_id} if round_id else {}),
                 }
                 add_todo_item(
                     member["todo"],
                     task.get("title") or "Taak",
                     "FH_META:" + json.dumps(meta, separators=(",", ":")),
-                    today,
+                    task_date,
                     task.get("due_time") or None,
                 )
                 runtime[key] = int(time.time())

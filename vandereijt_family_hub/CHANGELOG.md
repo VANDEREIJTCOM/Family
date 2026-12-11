@@ -1,3 +1,7 @@
+## 0.18.8
+
+- Sterrenpakkers kunnen opnieuw worden gekozen zodra alle deelnemers van de vorige ronde zijn goedgekeurd.
+
 ## 0.18.7
 
 - Voeg gezinsbeloningen veilig via een eenmalige installatie-instelling toe, inclusief geüploade afbeelding.

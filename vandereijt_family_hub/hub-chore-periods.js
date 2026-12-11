@@ -1,7 +1,7 @@
 /* A scheduled opportunity can be used once across its chosen days, per person. */
 const FamilyHubChorePeriods=(()=>{
  function period(task,date){
-  if(task.repeat_mode==='once')return 'once:'+task.id;
+  if(['once','after_approval'].includes(task.repeat_mode))return 'once:'+task.id;
   if(task.repeat_mode!=='period')return date;
   if(task.schedule==='dates')return 'dates:'+([...(task.dates||[])].sort()[0]||date);
   const day=new Date(date+'T00:00:00Z');day.setUTCDate(day.getUTCDate()-(day.getUTCDay()+6)%7);return 'week:'+day.toISOString().slice(0,10);
@@ -37,6 +37,9 @@ const FamilyHubChorePeriods=(()=>{
    });
   };
  }
- return {install,period,choose};
+ function jobKey(meta){
+  return 'chore:'+meta.task_id+':'+meta.member_id+':'+meta.date+(meta.round_id?':'+meta.round_id:'');
+ }
+ return {install,period,choose,jobKey};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=FamilyHubChorePeriods;

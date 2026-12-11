@@ -16,7 +16,7 @@ def scheduled_on(item, date):
 
 def chore_period(task,date):
     """Daily remains the default; dated selections form one window, weekly ones one week."""
-    if task.get('repeat_mode')=='once':return 'once:'+task['id']
+    if task.get('repeat_mode') in ('once','after_approval'):return 'once:'+task['id']
     if task.get('repeat_mode')!='period':return date
     if task.get('schedule')=='dates':return 'dates:'+min(task.get('dates') or [date])
     day=datetime.strptime(date,'%Y-%m-%d')
@@ -40,6 +40,21 @@ def chore_claim_key(task,mid,date):
 def claim_members(claim):
     return list(claim.get('member_ids') or ([claim['member_id']] if claim.get('member_id') else []))
 
+def chore_job_key(meta):
+    base = f'chore:{meta["task_id"]}:{meta["member_id"]}:{meta["date"]}'
+    return base + ':' + meta['round_id'] if meta.get('round_id') else base
+
+def active_repeat_claim(task, claims):
+    return next((claim for claim in claims if claim['task_id'] == task['id'] and claim['state'] == 'active'), None)
+
+def close_repeat_claims(state):
+    for claim in state.get('claims', {}).values():
+        if claim['state'] != 'active' or not (claim.get('round_id') or claim['period_id'].startswith('once:')):
+            continue
+        jobs = [state['jobs'].get(chore_job_key({**claim, 'member_id': mid}), {}) for mid in claim_members(claim)]
+        if jobs and all(job.get('repeat_after_approval') and job.get('state') in ('awarded', 'legacy') for job in jobs):
+            claim['state'] = 'approved'
+
 def chore_closed_through(task,mid,jobs):
     return max(['']+[max(str(j.get('date') or ''),str(j.get('resolved_at') or '')[:10]) for key,j in jobs.items() if key.startswith(f'chore:{task["id"]}:{mid}:') and j.get('state') in ('awarded','legacy')])
 
@@ -48,11 +63,15 @@ def chore_groups(task,mid,rows,today,jobs):
     periods={}
     for row in rows:
         try:
-            date=json.loads(row['description'][8:])['date']
+            meta = json.loads(row['description'][8:])
+            date=meta['date']
             datetime.strptime(date,'%Y-%m-%d')
             if date>today or not scheduled_on(task,date):continue
+            round_id = meta.get('round_id')
+            if round_id is not None and (not isinstance(round_id, str) or not re.fullmatch(r'round-[0-9a-f]{24}', round_id)):
+                continue
         except (KeyError,TypeError,ValueError):continue
-        periods.setdefault(chore_period(task,date),[]).append(row)
+        periods.setdefault(round_id or chore_period(task,date),[]).append(row)
     if not task.get('keep_until_done'):return periods
     closed=chore_closed_through(task,mid,jobs)
     history={};active=[]
@@ -95,6 +114,11 @@ class FamilyProgress:
     def set_claim(self,task,mid,date,release=False,member_ids=None):
         with self.lock:
             state=self._read();claims=state.setdefault('claims',{});key=chore_claim_key(task,mid,date);old=claims.get(key)
+            repeating = task.get('repeat_mode') == 'after_approval'
+            if repeating:
+                old = active_repeat_claim(task, claims.values())
+                if old:
+                    key = old['key']
             team=list(member_ids) if member_ids is not None else [mid]
             if not release and (not 1<=len(team)<=int(task.get('participant_count',1)) or len(set(team))!=len(team) or team[0]!=mid):raise ProgressError('Kies minimaal één persoon, tot het ingestelde maximum.')
             if old and old.get('state')=='active' and ((release and mid not in claim_members(old)) or (not release and set(claim_members(old))!=set(team))):raise ProgressError('Dit klusje is al gekozen door iemand anders.')
@@ -106,12 +130,21 @@ class FamilyProgress:
                 else:old.update(state='released',member_ids=[])
                 self._save(state);return copy.deepcopy(old)
             if old and old.get('state')=='active':return copy.deepcopy(old)
-            claims[key]={'key':key,'task_id':task['id'],'member_id':mid,'member_ids':team,'period_id':chore_period(task,date),'state':'active','date':date}
+            period_id = chore_period(task,date)
+            extra = {}
+            if repeating:
+                period_id = 'round-' + secrets.token_hex(12)
+                key += ':' + period_id
+                extra['round_id'] = period_id
+            claims[key]={'key':key,'task_id':task['id'],'member_id':mid,'member_ids':team,'period_id':period_id,'state':'active','date':date,**extra}
             self._save(state);return copy.deepcopy(claims[key])
 
     def claimed_members(self,task,date):
         with self.lock:
-            return list(dict.fromkeys(mid for c in self._read().get('claims',{}).values() if c['task_id']==task['id'] and c.get('state')=='active' and c['period_id']==chore_period(task,date) for mid in claim_members(c)))
+            claims = self._read().get('claims', {}).values()
+            if task.get('repeat_mode') == 'after_approval':
+                return claim_members(active_repeat_claim(task, claims) or {})
+            return list(dict.fromkeys(mid for c in claims if c['task_id']==task['id'] and c.get('state')=='active' and c['period_id']==chore_period(task,date) for mid in claim_members(c)))
 
     def dismiss_rejected(self,task,mid,date):
         with self.lock:
@@ -129,13 +162,14 @@ class FamilyProgress:
             if job.get('optional'):
                 task_id=key.split(':')[1]
                 for claim in state.get('claims',{}).values():
-                    if claim['task_id']==task_id and job['member_id'] in claim_members(claim) and (claim.get('date')==job['date'] or claim.get('period_id')==job.get('period_id')):
+                    if claim['task_id']==task_id and claim['state']=='active' and job['member_id'] in claim_members(claim) and (claim.get('period_id')==job.get('period_id') if job.get('round_id') or claim.get('round_id') else claim.get('date')==job['date'] or claim.get('period_id')==job.get('period_id')):
                         if finished:claim['state']='released'
                         team=claim_members(claim)
             if finished:job.update(reset_pending=False,state='cancelled' if job.get('optional') else 'open')
             if finished and job.get('optional'):
                 for other_key,other in state['jobs'].items():
-                    if other_key!=key and other.get('optional') and other_key.startswith('chore:'+key.split(':')[1]+':') and other.get('member_id') in team and (other.get('date')==job['date'] or (job.get('period_id') and other.get('period_id')==job['period_id'])) and other.get('state') in ('open','pending','rejected'):
+                    same_round = other.get('round_id') == job.get('round_id') if other.get('round_id') or job.get('round_id') else other.get('date')==job['date'] or (job.get('period_id') and other.get('period_id')==job['period_id'])
+                    if other_key!=key and other.get('optional') and other_key.startswith('chore:'+key.split(':')[1]+':') and other.get('member_id') in team and same_round and other.get('state') in ('open','pending','rejected'):
                         other['state']='cancelled'
             self._save(state);return team
 
@@ -154,7 +188,7 @@ class FamilyProgress:
         job.update(last_decision='approved',reset_pending=False)
         amount=max(0,int(job['points'])-int(job.get('legacy_credit',0)))
         if not amount:
-            job['state']='awarded';job['awarded_points']=0;job['resolved_at']=datetime.now().isoformat(timespec='seconds');self._save(state);return
+            job['state']='awarded';job['awarded_points']=0;job['resolved_at']=datetime.now().isoformat(timespec='seconds');close_repeat_claims(state);self._save(state);return
         entity=job['points_entity']
         current=self.balance(entity)
         if current is None:raise ProgressError('Puntensaldo tijdelijk niet beschikbaar')
@@ -177,6 +211,7 @@ class FamilyProgress:
         job['award_revision']=job.get('award_revision',0)+1
         state.setdefault('debts',{})[entity]=max(0,state.get('debts',{}).get(entity,0)-job.get('debt_repaid',0))
         state['earned']+=amount
+        close_repeat_claims(state)
         self._save(state)
 
     def _revoke_routine(self,state,job):
@@ -217,6 +252,7 @@ class FamilyProgress:
                     if first and item['kind']=='routine':job['legacy_credit']=int(item.get('legacy_credit',0))
                     state['jobs'][key]=job
                 if item.get('period_id'):job['period_id']=item['period_id']
+                if item.get('repeat_after_approval'):job['repeat_after_approval']=True
                 if job['kind']=='routine':
                     if job['state']=='reversing' or (job['state']=='awarded' and not item['complete'] and job.get('awarded_points',0)>0):
                         self._revoke_routine(state,job)
@@ -247,6 +283,7 @@ class FamilyProgress:
                     job['state']='legacy'
                 elif job['state']=='open':
                     job['state']='pending';job['dismissed']=False;job['attempt']+=1;notices.append(copy.deepcopy(job))
+            close_repeat_claims(state)
             state['initialized']=True;state['manual_approval_initialized']=True;self._save(state)
             return notices
 
@@ -396,12 +433,21 @@ def build_work(settings,todos,today,jobs=None,claims=None):
             rows=[r for r in todos.get(member.get('todo'),[]) if (x:=meta(r)).get('kind')=='smart_task' and x.get('task_id')==task['id'] and x.get('member_id')==mid]
             periods=chore_groups(task,mid,rows,today,jobs or {})
             for period,group in periods.items():
-                date=chore_job_date(task,mid,group,jobs or {})
+                if period.startswith('round-') and task.get('repeat_mode') != 'after_approval':
+                    continue
+                round_id = period if task.get('repeat_mode') == 'after_approval' and period.startswith('round-') else None
+                date = json.loads(group[0]['description'][8:])['date'] if round_id else chore_job_date(task,mid,group,jobs or {})
+                key = chore_job_key({'task_id':task['id'],'member_id':mid,'date':date,'round_id':round_id})
                 if task.get('assignment')=='choice' and claims is not None:
-                    claim=claims.get(chore_claim_key(task,mid,date),{});existing=(jobs or {}).get(f'chore:{task["id"]}:{mid}:{date}',{})
+                    claim_key = chore_claim_key(task,mid,date) + (':' + round_id if round_id else '')
+                    claim=claims.get(claim_key,{});existing=(jobs or {}).get(key,{})
+                    if round_id and claim.get('date') != date:
+                        continue
                     if not (claim.get('state')=='active' and mid in claim_members(claim)) and existing.get('state') not in ('awarded','legacy','pending','crediting','review'):continue
                 complete=any(r.get('status')=='completed' for r in group)
-                work.append({'key':f'chore:{task["id"]}:{mid}:{date}','kind':'chore','title':task['title'],'member_id':mid,'member_name':member.get('name',mid),'date':date,'period_id':chore_period(task,date) if task.get('repeat_mode') in ('period','once') else None,'points':max(0,min(500,int(task.get('points',0)))),'points_entity':member['points_entity'],'complete':complete,'legacy_complete':complete and not any(meta(r).get('progress_version') for r in group if r.get('status')=='completed'),'optional':task.get('assignment')=='choice'})
+                work.append({'key':key,'kind':'chore','title':task['title'],'member_id':mid,'member_name':member.get('name',mid),'date':date,'round_id':round_id,'period_id':period if task.get('repeat_mode') in ('period','once','after_approval') else None,'points':max(0,min(500,int(task.get('points',0)))),'points_entity':member['points_entity'],'complete':complete,'legacy_complete':complete and not any(meta(r).get('progress_version') for r in group if r.get('status')=='completed'),'optional':task.get('assignment')=='choice'})
+                if task.get('repeat_mode') == 'after_approval':
+                    work[-1]['repeat_after_approval'] = True
     return work
 
 

@@ -1,6 +1,6 @@
 /* The ledger decides approval; native todo completion alone is only a request. */
 const FamilyHubChoreStatus=(()=>{
- function key(meta,item){return meta?.kind==='smart_task'?'chore:'+meta.task_id+':'+meta.member_id+':'+meta.date:meta?.kind==='manual_task'?'manual:'+meta.member_id+':'+item.uid:null}
+ function key(meta,item){return meta?.kind==='smart_task'?'chore:'+meta.task_id+':'+meta.member_id+':'+meta.date+(meta.round_id?':'+meta.round_id:''):meta?.kind==='manual_task'?'manual:'+meta.member_id+':'+item.uid:null}
  function status(item,job,requiresApproval=true){
   if(!requiresApproval)return item.status==='completed'?'done':'open';
   if(job?.state==='awarded'&&item.status==='completed')return 'approved';

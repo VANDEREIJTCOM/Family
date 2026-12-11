@@ -719,7 +719,7 @@ Een ouder krijgt een pushbericht met Akkoord of Afwijzen.`))return;
         if(!task||task.enabled===false||meta.date!==today||meta.member_id!==m.id||!this._scheduledOn(task,today))continue;
         const assigned=["all","choice"].includes(task.assignment)||(task.member_ids?.length?task.member_ids:[task.member_id]).includes(m.id);
         if(!assigned)continue;
-        const key=meta.task_id+':'+m.id+':'+today,previous=generated.get(key);
+        const key=meta.task_id+':'+m.id+':'+today+(meta.round_id?':'+meta.round_id:''),previous=generated.get(key);
         // The server also treats a daily job as complete if any matching row is complete.
         if(!previous||item.status==="completed")generated.set(key,item);
       }else if(item.status!=="completed"||this._itemDate(item)===today)visible.push(item);

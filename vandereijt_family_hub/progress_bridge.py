@@ -105,7 +105,10 @@ class ProgressBridge:
                         date=meta.get('date','')
                         try:match=chore_period(task,date)==chore_period(task,job['date'])
                         except (TypeError,ValueError):match=False
-                        other=snapshot['jobs'].get('chore:'+task['id']+':'+mid+':'+date,{})
+                        if meta.get('round_id') or job.get('period_id','') and str(job['period_id']).startswith('round-'):
+                            match = meta.get('round_id') == job['period_id']
+                        suffix = ':' + meta['round_id'] if meta.get('round_id') else ''
+                        other=snapshot['jobs'].get('chore:'+task['id']+':'+mid+':'+date+suffix,{})
                         if other.get('state') in ('awarded','legacy','crediting','review'):match=False
                     if match and item.get('status')=='completed':
                         self.app['ha_service']('todo','update_item',{'item':item['uid'],'status':'needs_action'},entity);reset_ids.append(item['uid']);changed=True

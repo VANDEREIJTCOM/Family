@@ -1,7 +1,7 @@
 """Reserve optional work atomically. Claiming never grants points."""
 from datetime import datetime
 from copy import deepcopy
-from family_progress import ProgressError,scheduled_on,chore_period,chore_claim_key,claim_members
+from family_progress import ProgressError,scheduled_on,chore_period,chore_claim_key,claim_members,active_repeat_claim
 
 SCRIPT_ID='family_hub_choose_chore'
 SCRIPT={'alias':'Family Hub · klusje kiezen','description':'Family Hub managed claim bridge v1','mode':'queued','max':20,
@@ -42,6 +42,11 @@ def handle(app,event):
             owns=slot and slot.get('state')=='active' and mid in claim_members(slot)
             already_returned=slot and mid in slot.get('released_members',[])
             relevant=[w for w in work if w['kind']=='chore' and w['key'].startswith('chore:'+task['id']+':') and chore_period(task,w['date'])==chore_period(task,today) and (task.get('claim_scope')!='per_member' or w['member_id']==mid)]
+            if task.get('repeat_mode') == 'after_approval':
+                slot = active_repeat_claim(task, claims.values())
+                owns = slot and mid in claim_members(slot)
+                already_returned = slot and mid in slot.get('released_members', [])
+                relevant = [unit for unit in relevant if slot and unit.get('period_id') == slot['period_id']]
             for unit in relevant:
                 if action=='release' and unit['member_id']!=mid:continue
                 job=snapshot['jobs'].get(unit['key'],{})
